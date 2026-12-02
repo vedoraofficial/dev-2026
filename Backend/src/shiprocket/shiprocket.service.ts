@@ -98,9 +98,113 @@ export class ShiprocketService {
   }
 
   /**
+   * Normalizes phone number to 10 digits for Shiprocket India shipments
+   */
+  private normalizeIndianPhone(phone?: string | null): string {
+    const digits = String(phone || '').replace(/\D/g, '');
+    return digits.length > 10 ? digits.slice(-10) : digits;
+  }
+
+  /**
+   * Calls Shiprocket /orders/create/adhoc and extracts order/shipment IDs and cancelled state
+   */
+  private async postShiprocketAdhocOrder(
+    token: string,
+    orderPayload: Record<string, any>,
+  ): Promise<{ createData: any; srOrderId: string; srShipmentId: string; isCancelled: boolean }> {
+    this.logger.log(`Creating Shiprocket order for ${orderPayload.order_id}...`);
+    const createRes = await fetch(`${this.baseUrl}/orders/create/adhoc`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(orderPayload),
+    });
+
+    if (createRes.status === 401) {
+      this.cachedToken = null;
+      this.tokenExpiresAt = 0;
+    }
+
+    const createData = await createRes.json();
+    if (!createRes.ok || !createData.order_id) {
+      this.logger.error(`Shiprocket order create error: ${JSON.stringify(createData)}`);
+      throw new BadRequestException(
+        createData.message || 'Failed to create order in Shiprocket.',
+      );
+    }
+
+    const srOrderId = String(createData.order_id);
+    const srShipmentId = String(createData.shipment_id);
+    const srStatus = String(createData.status || '').toUpperCase();
+    const isCancelled = srStatus.includes('CANCEL') || Number(createData.status_code) === 5;
+
+    this.logger.log(
+      `Shiprocket order ${orderPayload.order_id} -> order_id=${srOrderId}, shipment_id=${srShipmentId}, status=${createData.status ?? 'N/A'}`,
+    );
+
+    return { createData, srOrderId, srShipmentId, isCancelled };
+  }
+
+  /**
+   * Calls Shiprocket /courier/assign/awb and extracts AWB or error details
+   */
+  private async requestAwbAssignment(
+    token: string,
+    srShipmentId: string,
+    courierId?: number,
+  ): Promise<{
+    awbCode: string | null;
+    courierName: string | null;
+    courierCompanyId: number | null;
+    errorMessage: string | null;
+    isCancelled: boolean;
+  }> {
+    let awbCode: string | null = null;
+    let courierName: string | null = null;
+    let courierCompanyId: number | null = courierId || null;
+    let errorMessage: string | null = null;
+
+    try {
+      this.logger.log(`Assigning AWB for Shiprocket shipment #${srShipmentId}...`);
+      const awbPayload: any = { shipment_id: srShipmentId };
+      if (courierId) awbPayload.courier_id = courierId;
+
+      const awbRes = await fetch(`${this.baseUrl}/courier/assign/awb`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(awbPayload),
+      });
+
+      const awbData = await awbRes.json();
+      if (awbRes.ok && awbData.response?.data?.awb_code) {
+        awbCode = String(awbData.response.data.awb_code);
+        courierName = awbData.response.data.courier_name || null;
+        courierCompanyId = awbData.response.data.courier_company_id || courierCompanyId;
+      } else {
+        errorMessage =
+          awbData?.response?.data?.awb_assign_error ||
+          awbData?.message ||
+          (!awbRes.ok ? `HTTP ${awbRes.status}` : 'Courier auto-assignment did not return an AWB.');
+        this.logger.warn(`AWB auto-assignment response: ${JSON.stringify(awbData)}`);
+      }
+    } catch (awbErr: any) {
+      errorMessage = awbErr.message || 'AWB assignment request failed.';
+      this.logger.warn(`AWB assignment warning: ${errorMessage}`);
+    }
+
+    const isCancelled = String(errorMessage || '').toLowerCase().includes('cancel');
+    return { awbCode, courierName, courierCompanyId, errorMessage, isCancelled };
+  }
+
+  /**
    * Creates an Adhoc Order in Shiprocket and generates AWB courier assignment
    */
-  async createAndAssignShipment(dto: CreateShipmentDto): Promise<Shipment> {
+  async createAndAssignShipment(dto: CreateShipmentDto): Promise<Shipment & { awbError?: string | null }> {
     const order = await this.orderRepo.findOne({
       where: { id: dto.orderId },
       relations: {
@@ -114,6 +218,10 @@ export class ShiprocketService {
       throw new NotFoundException(`Order #${dto.orderId} not found.`);
     }
 
+    if (order.orderStatus === OrderStatus.CANCELLED) {
+      throw new BadRequestException(`Order #${dto.orderId} is cancelled and cannot be shipped.`);
+    }
+
     if (order.shipment && order.shipment.awbCode) {
       throw new BadRequestException(
         `Shipment already exists for Order #${dto.orderId} with AWB: ${order.shipment.awbCode}`,
@@ -121,13 +229,6 @@ export class ShiprocketService {
     }
 
     const profile = order.user?.profile;
-    if (!profile || !profile.addressLine1 || !profile.pincode || !profile.city || !profile.state) {
-      throw new BadRequestException(
-        'Customer address details (addressLine1, city, state, pincode) are missing from their profile. Cannot create shipment.',
-      );
-    }
-
-    const token = await this.getAuthToken();
 
     // The joining order can ship somewhere other than the buyer's own (billing) address — set at
     // registration time (see RegisterWithOrderDto.shipping*). Falls back to the billing address.
@@ -137,25 +238,50 @@ export class ShiprocketService {
       order.shippingState &&
       order.shippingPincode
     );
+    const hasProfileAddress = !!(
+      profile?.addressLine1 &&
+      profile?.pincode &&
+      profile?.city &&
+      profile?.state
+    );
+
+    if (!hasCustomShipping && !hasProfileAddress) {
+      throw new BadRequestException(
+        'Customer address details (addressLine1, city, state, pincode) are missing from their profile. Cannot create shipment.',
+      );
+    }
+
+    const token = await this.getAuthToken();
+    const pickupLocation =
+      this.configService.get<string>('SHIPROCKET_PICKUP_LOCATION')?.trim() || 'Primary';
+
+    const billingAddress = hasProfileAddress ? profile!.addressLine1 : order.shippingAddressLine1!;
+    const billingAddress2 = hasProfileAddress
+      ? profile!.addressLine2 || ''
+      : [order.shippingLandmark, order.shippingArea].filter(Boolean).join(', ');
+    const billingCity = hasProfileAddress ? profile!.city : order.shippingCity!;
+    const billingPincode = hasProfileAddress ? profile!.pincode : order.shippingPincode!;
+    const billingState = hasProfileAddress ? profile!.state : order.shippingState!;
+    const billingPhone = this.normalizeIndianPhone(order.user.mobile || order.shippingMobile);
 
     // 1. Create Order in Shiprocket
     const orderDate = new Date(order.createdAt).toISOString().replace('T', ' ').substring(0, 19);
-    const orderPayload = {
+    const orderPayload: Record<string, any> = {
       order_id: `VED-ORD-${order.id}`,
       order_date: orderDate,
-      pickup_location: 'Primary',
+      pickup_location: pickupLocation,
       billing_customer_name: order.user.name,
       billing_last_name: '',
-      billing_address: profile.addressLine1,
-      billing_address_2: profile.addressLine2 || '',
-      billing_city: profile.city,
-      billing_pincode: profile.pincode,
-      billing_state: profile.state,
+      billing_address: billingAddress,
+      billing_address_2: billingAddress2,
+      billing_city: billingCity,
+      billing_pincode: billingPincode,
+      billing_state: billingState,
       billing_country: 'India',
       billing_email: order.user.email,
-      billing_phone: order.user.mobile,
-      shipping_is_billing: !hasCustomShipping,
-      ...(hasCustomShipping
+      billing_phone: billingPhone,
+      shipping_is_billing: !hasCustomShipping || !hasProfileAddress,
+      ...(hasCustomShipping && hasProfileAddress
         ? {
             shipping_customer_name: order.shippingName || order.user.name,
             shipping_last_name: '',
@@ -166,7 +292,7 @@ export class ShiprocketService {
             shipping_state: order.shippingState,
             shipping_country: 'India',
             shipping_email: order.user.email,
-            shipping_phone: order.shippingMobile || order.user.mobile,
+            shipping_phone: this.normalizeIndianPhone(order.shippingMobile || order.user.mobile),
           }
         : {}),
       order_items: [
@@ -187,57 +313,43 @@ export class ShiprocketService {
       weight: dto.weight || 0.5,
     };
 
-    this.logger.log(`Creating Shiprocket order for VED-ORD-${order.id}...`);
-    const createRes = await fetch(`${this.baseUrl}/orders/create/adhoc`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(orderPayload),
-    });
+    let { srOrderId, srShipmentId, isCancelled } = await this.postShiprocketAdhocOrder(
+      token,
+      orderPayload,
+    );
 
-    const createData = await createRes.json();
-    if (!createRes.ok || !createData.order_id) {
-      this.logger.error(`Shiprocket order create error: ${JSON.stringify(createData)}`);
-      throw new BadRequestException(
-        createData.message || 'Failed to create order in Shiprocket.',
+    // 2. Generate AWB (skip initial AWB call if Shiprocket already flagged the order as cancelled)
+    let awbResult = isCancelled
+      ? {
+          awbCode: null,
+          courierName: null,
+          courierCompanyId: dto.courierId || null,
+          errorMessage: 'order is in cancelled state.',
+          isCancelled: true,
+        }
+      : await this.requestAwbAssignment(token, srShipmentId, dto.courierId);
+
+    // Shiprocket channel order IDs (e.g. VED-ORD-45) cannot be un-cancelled once cancelled on
+    // Shiprocket's side; calling /orders/create/adhoc again with the same order_id returns the
+    // dead cancelled shipment. Re-create with a fresh unique suffix so the order appears as a new
+    // active order in Shiprocket and can be assigned a courier.
+    if (awbResult.isCancelled) {
+      const retryChannelOrderId = `VED-ORD-${order.id}-R${Date.now().toString().slice(-6)}`;
+      this.logger.warn(
+        `Shiprocket order ${orderPayload.order_id} (shipment #${srShipmentId}) is in cancelled state. ` +
+          `Creating fresh Shiprocket order ${retryChannelOrderId}...`,
       );
-    }
+      orderPayload.order_id = retryChannelOrderId;
+      const retryCreate = await this.postShiprocketAdhocOrder(token, orderPayload);
+      srOrderId = retryCreate.srOrderId;
+      srShipmentId = retryCreate.srShipmentId;
 
-    const srOrderId = String(createData.order_id);
-    const srShipmentId = String(createData.shipment_id);
-
-    // 2. Generate AWB
-    let awbCode: string | null = null;
-    let courierName: string | null = null;
-    let courierCompanyId: number | null = dto.courierId || null;
-
-    try {
-      this.logger.log(`Assigning AWB for Shiprocket shipment #${srShipmentId}...`);
-      const awbPayload: any = { shipment_id: srShipmentId };
-      if (dto.courierId) awbPayload.courier_id = dto.courierId;
-
-      const awbRes = await fetch(`${this.baseUrl}/courier/assign/awb`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(awbPayload),
-      });
-
-      const awbData = await awbRes.json();
-      if (awbRes.ok && awbData.response?.data?.awb_code) {
-        awbCode = String(awbData.response.data.awb_code);
-        courierName = awbData.response.data.courier_name || null;
-        courierCompanyId = awbData.response.data.courier_company_id || courierCompanyId;
-      } else {
-        this.logger.warn(`AWB auto-assignment response: ${JSON.stringify(awbData)}`);
+      if (!retryCreate.isCancelled) {
+        awbResult = await this.requestAwbAssignment(token, srShipmentId, dto.courierId);
       }
-    } catch (awbErr: any) {
-      this.logger.warn(`AWB assignment warning: ${awbErr.message}`);
     }
+
+    const { awbCode, courierName, courierCompanyId, errorMessage } = awbResult;
 
     // 3. Save Shipment + update Order status together — both or neither, so a crash mid-save
     // (e.g. the dev server hot-reloading) can never leave the AWB saved but the order status stale.
@@ -256,7 +368,7 @@ export class ShiprocketService {
       trackingUrl: awbCode ? `https://shiprocket.co/tracking/${awbCode}` : null,
     };
 
-    return this.dataSource.transaction(async (manager) => {
+    const savedShipment = await this.dataSource.transaction(async (manager) => {
       const shipmentRepo = manager.getRepository(Shipment);
       let shipmentId = order.shipment?.id;
 
@@ -274,6 +386,11 @@ export class ShiprocketService {
 
       return (await shipmentRepo.findOneByOrFail({ id: shipmentId })) as Shipment;
     });
+
+    if (!awbCode && errorMessage) {
+      return Object.assign(savedShipment, { awbError: errorMessage });
+    }
+    return savedShipment;
   }
 
   /**
