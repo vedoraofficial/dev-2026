@@ -8,6 +8,7 @@ export function notificationLink(n: Pick<AppNotification, "key">, portal: Portal
   if (portal === "admin") {
     switch (n.key) {
       case "ADMIN_WITHDRAWAL_PENDING":
+      case "ADMIN_WITHDRAWAL_EXPORT_READY":
         return ROUTES.admin.withdrawals
       case "PRODUCT_LAUNCHED":
         return ROUTES.admin.products

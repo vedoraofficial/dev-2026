@@ -68,6 +68,7 @@ async function bootstrap() {
       callback(new Error(`Origin ${origin} not allowed by CORS policy`));
     },
     credentials: true,
+    exposedHeaders: ['Content-Disposition'],
   });
 
   // All routes are prefixed with /api (e.g. /api/auth/login, /api/wallet)

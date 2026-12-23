@@ -1,14 +1,20 @@
+import axios from "axios"
+
 import type {
   AdminWithdrawal,
   Paginated,
   TransactionsQuery,
+  TriggerWithdrawalExportInput,
+  TriggerWithdrawalExportResponse,
   WalletSummary,
   WalletTransaction,
-  WithdrawalStatus,
   Withdrawal,
+  WithdrawalExportJob,
+  WithdrawalStatus,
   WithdrawInput,
 } from "@/features/wallet/types"
-import { api } from "@/lib/api"
+import { api, apiErrorMessage } from "@/lib/api"
+import { downloadBlob } from "@/lib/download"
 
 /** GET /api/wallet */
 export async function getWalletSummary(): Promise<WalletSummary> {
@@ -90,4 +96,49 @@ export async function syncAllWithdrawals(): Promise<{
     "/wallet/admin/withdrawals/sync",
   )
   return data
+}
+
+/** POST /api/wallet/admin/withdrawals/export — [Admin] Queue async pending withdrawals Excel */
+export async function triggerWithdrawalsExport(
+  input: TriggerWithdrawalExportInput = {},
+): Promise<TriggerWithdrawalExportResponse> {
+  const { data } = await api.post<TriggerWithdrawalExportResponse>(
+    "/wallet/admin/withdrawals/export",
+    input,
+  )
+  return data
+}
+
+/** GET /api/wallet/admin/withdrawals/exports — [Admin] List recent Excel export jobs */
+export async function getWithdrawalExportJobs(): Promise<WithdrawalExportJob[]> {
+  const { data } = await api.get<WithdrawalExportJob[]>("/wallet/admin/withdrawals/exports")
+  return data
+}
+
+/** GET /api/wallet/admin/withdrawals/export/:jobId/download — [Admin] Stream .xlsx file */
+export async function downloadWithdrawalExport(
+  jobId: number,
+  fallbackFileName: string,
+): Promise<void> {
+  try {
+    const res = await api.get<Blob>(`/wallet/admin/withdrawals/export/${jobId}/download`, {
+      responseType: "blob",
+    })
+    const disposition = String(res.headers["content-disposition"] ?? "")
+    const name = /filename="([^"]+)"/.exec(disposition)?.[1] ?? fallbackFileName
+    downloadBlob(name, res.data)
+  } catch (err) {
+    if (axios.isAxiosError(err) && err.response?.data instanceof Blob) {
+      const body = await err.response.data.text().catch(() => "")
+      const message = (() => {
+        try {
+          return (JSON.parse(body) as { message?: string }).message
+        } catch {
+          return undefined
+        }
+      })()
+      if (message) throw new Error(message)
+    }
+    throw new Error(apiErrorMessage(err, "Couldn't download the Excel file. Try again."))
+  }
 }
