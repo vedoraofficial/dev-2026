@@ -27,7 +27,7 @@ import { cn } from "@/lib/utils"
 import { normalizeVedId } from "@/lib/ved-id"
 
 const levelShade = ["bg-chart-1", "bg-chart-2", "bg-chart-3", "bg-chart-4", "bg-chart-5"]
-const SRP_TIERS = ["10 · 1 mo", "20 · 2 mo", "30 · 3 mo", "40 · 4 mo", "50 · 5 mo"] as const
+// const SRP_TIERS = ["10 · 1 mo", "20 · 2 mo", "30 · 3 mo", "40 · 4 mo", "50 · 5 mo"] as const
 
 export function PartnerDashboardPage() {
   const navigate = useNavigate()
@@ -207,6 +207,7 @@ export function PartnerDashboardPage() {
           </div>
 
           <div className="space-y-4 md:space-y-5">
+            {/* SRP wallet — switched off for now
             <Panel>
               <PanelHeader title="SRP wallet" aside="2 SRP per confirmed sale" />
               <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -215,18 +216,14 @@ export function PartnerDashboardPage() {
                 </p>
                 <p className="text-xs text-muted-foreground">0 SRP balance</p>
               </div>
-              <ProgressBar
-                value={0}
-                max={50}
-                label="SRP progress"
-                className="mt-3"
-              />
+              <ProgressBar value={0} max={50} label="SRP progress" className="mt-3" />
               <div className="mt-2 grid grid-cols-5 text-[0.5625rem] text-muted-foreground">
                 {SRP_TIERS.map((t) => (
                   <span key={t}>{t}</span>
                 ))}
               </div>
             </Panel>
+            */}
 
             <Panel>
               <PanelHeader

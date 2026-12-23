@@ -1,15 +1,19 @@
-import { useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery } from "@tanstack/react-query"
+import { toast } from "sonner"
 
 import {
   approveWithdrawal,
+  downloadWithdrawalExport,
   getAllWithdrawals,
   getMyWithdrawals,
   getWalletSummary,
   getWalletTransactions,
+  getWithdrawalExportJobs,
   rejectWithdrawal,
   requestWithdrawal,
   syncWithdrawalPayout,
   syncAllWithdrawals,
+  triggerWithdrawalsExport,
 } from "@/features/wallet/api"
 import type {
   TransactionsQuery,
@@ -25,6 +29,7 @@ export const walletKeys = {
   transactions: (q: TransactionsQuery) => ["wallet", "transactions", q] as const,
   withdrawals: ["wallet", "withdrawals"] as const,
   adminWithdrawals: (status?: WithdrawalStatus) => ["wallet", "admin-withdrawals", status] as const,
+  adminExports: ["wallet", "admin-exports"] as const,
 }
 
 export const useWalletSummary = () =>
@@ -54,7 +59,7 @@ export const useAllWithdrawals = (status?: WithdrawalStatus) =>
 
 export const useApproveWithdrawal = () =>
   useApiMutation(approveWithdrawal, {
-    success: "Withdrawal approved",
+    success: "Withdrawal marked as paid",
     invalidate: [walletKeys.all],
   })
 
@@ -74,6 +79,35 @@ export const useSyncAllWithdrawals = () =>
   useApiMutation(syncAllWithdrawals, {
     success: (data) => `Synced ${data.totalChecked} withdrawals with RazorpayX`,
     invalidate: [walletKeys.all],
+  })
+
+/** [Admin] Polls every 3s only while a background Excel export is QUEUED or PROCESSING. */
+export const useWithdrawalExportJobs = () =>
+  useQuery({
+    queryKey: walletKeys.adminExports,
+    queryFn: getWithdrawalExportJobs,
+    refetchInterval: (query) => {
+      const jobs = query.state.data
+      const hasActive = jobs?.some((j) => j.status === "QUEUED" || j.status === "PROCESSING")
+      return hasActive ? 3000 : false
+    },
+  })
+
+export const useTriggerWithdrawalExport = () =>
+  useApiMutation(triggerWithdrawalsExport, {
+    success: (res) =>
+      res.deduplicated
+        ? `Export already in progress (${res.job.fileName})`
+        : `Export queued (${res.job.fileName}) — preparing in background`,
+    invalidate: [walletKeys.adminExports],
+  })
+
+export const useDownloadWithdrawalExport = () =>
+  useMutation({
+    mutationFn: ({ jobId, fileName }: { jobId: number; fileName: string }) =>
+      downloadWithdrawalExport(jobId, fileName),
+    onError: (err: Error) =>
+      toast.error(err.message || "Couldn't download the Excel file. Try again."),
   })
 
 /** Credits grouped the way the income screens show them. Amounts in rupees. */

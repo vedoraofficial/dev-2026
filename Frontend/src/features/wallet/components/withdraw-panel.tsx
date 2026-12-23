@@ -1,4 +1,3 @@
-import { AlertCircle } from "lucide-react"
 import { useState, type Ref } from "react"
 import { Link } from "react-router-dom"
 
@@ -29,7 +28,7 @@ const MIN_WITHDRAWAL = 100
 const MAX_WITHDRAWAL = 500000
 
 /**
- * "Request withdrawal": amount (with quick amounts) and a verified payout bank.
+ * "Request withdrawal": amount (with quick amounts) and a saved payout bank.
  * Used on the partner and the admin Wallet — both go through POST /api/wallet/withdraw.
  */
 export function WithdrawPanel({
@@ -48,10 +47,10 @@ export function WithdrawPanel({
   const requestWithdrawal = useRequestWithdrawal()
 
   const balance = paiseToRupees(summary.data?.availableBalance)
-  const verifiedBanks = (banks.data ?? []).filter((b) => b.verificationStatus === "VERIFIED")
-  // Default to the primary verified bank.
+  const payoutBanks = (banks.data ?? []).filter((b) => b.verificationStatus !== "REJECTED")
+  // Default to the primary bank.
   const selectedBankId =
-    bankId || String(verifiedBanks.find((b) => b.isPrimary)?.id ?? verifiedBanks[0]?.id ?? "")
+    bankId || String(payoutBanks.find((b) => b.isPrimary)?.id ?? payoutBanks[0]?.id ?? "")
 
   const quickAmounts = [500, 1000, Math.min(MAX_WITHDRAWAL, Math.floor(balance))]
   const numericAmount = Number(amount) || 0
@@ -72,23 +71,7 @@ export function WithdrawPanel({
 
   return (
     <Panel>
-      <PanelHeader
-        title="Request withdrawal"
-        aside={
-          <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-[0.6875rem] font-medium text-amber-400">
-            Under Development
-          </span>
-        }
-      />
-      <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-200">
-        <div className="flex items-center gap-2 font-medium text-amber-300">
-          <AlertCircle className="size-4 shrink-0 text-amber-400" />
-          <span>Payouts Under Development</span>
-        </div>
-        <p className="mt-1 leading-relaxed text-muted-foreground">
-          Withdrawals and bank payouts are currently under development. Online payout requests will be enabled soon. Your earned wallet balance remains 100% secure.
-        </p>
-      </div>
+      <PanelHeader title="Request withdrawal" />
       <div className="space-y-2">
         <Label htmlFor="amount" className="eyebrow">
           Amount
@@ -139,13 +122,13 @@ export function WithdrawPanel({
       <div className="mt-5 space-y-2">
         <p className="eyebrow">Payout to</p>
         <QueryState query={banks} rows={1}>
-          {verifiedBanks.length > 0 ? (
+          {payoutBanks.length > 0 ? (
             <Select value={selectedBankId} onValueChange={setBankId}>
               <SelectTrigger className="w-full" aria-label="Payout bank">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {verifiedBanks.map((b) => (
+                {payoutBanks.map((b) => (
                   <SelectItem key={b.id} value={String(b.id)}>
                     {maskedBank(b)}
                     {b.isPrimary ? " · Primary" : ""}
@@ -156,7 +139,7 @@ export function WithdrawPanel({
           ) : (
             <div className="rounded-xl border border-border bg-field px-3.5 py-3 text-[0.8125rem] text-muted-foreground">
               {banks.data?.length
-                ? "Your bank is waiting for verification."
+                ? "Your bank account was rejected. Add another one."
                 : "No bank account added yet."}{" "}
               <Link to={manageBanksHref} className="font-medium text-gold hover:underline">
                 Manage banks
@@ -173,8 +156,8 @@ export function WithdrawPanel({
           Once Admin approves, the amount is credited to your bank account within 24 hours.
         </span>
       </p>
-      <Button size="lg" className="mt-4 w-full" disabled={true} onClick={submit}>
-        Withdrawal Service Under Development
+      <Button size="lg" className="mt-4 w-full" disabled={!canSubmit} onClick={submit}>
+        {requestWithdrawal.isPending ? "Requesting…" : "Request withdrawal"}
       </Button>
     </Panel>
   )

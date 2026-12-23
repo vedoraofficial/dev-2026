@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query"
-import { toast } from "sonner"
 
 import {
   addBank,
@@ -15,14 +14,8 @@ import {
   setPrimaryBank,
   updateMe,
   updateProfileDetails,
-  verifyBank,
 } from "@/features/account/api"
-import type {
-  Bank,
-  UpdateMeInput,
-  UpdateProfileDetailsInput,
-  UserStatus,
-} from "@/features/account/types"
+import type { UpdateMeInput, UpdateProfileDetailsInput, UserStatus } from "@/features/account/types"
 import { useApiMutation } from "@/lib/mutation"
 import { useSession } from "@/lib/session"
 
@@ -71,50 +64,10 @@ export const useSaveAccountDetails = () => {
 export const useChangePassword = () =>
   useApiMutation(changePassword, { success: "Password updated" })
 
-/** Format truthful feedback text after Penny Drop check. */
-export const formatBankVerificationResult = (b?: Bank | null): string => {
-  if (!b) return "Bank account submitted"
-  if (b.verificationStatus === "VERIFIED") {
-    return `${b.bankName} ****${b.accountNumber.slice(-4)} verified via RazorpayX penny drop — you can withdraw to it`
-  }
-  if (b.verificationStatus === "REJECTED") {
-    return `Bank couldn't be verified: ${b.verificationFailedReason ?? "check the details and try again"}`
-  }
-  if (b.verificationStatus === "PENDING") {
-    return `${b.bankName} ****${b.accountNumber.slice(-4)} submitted — Penny Drop verification is in progress`
-  }
-  return "Bank account details saved"
-}
-
-/** Adding a bank runs the Penny Drop check — toast gives exact truthful verification outcome. */
 export const useAddBank = () =>
   useApiMutation(addBank, {
-    onSuccess: (b) => {
-      if (b.verificationStatus === "VERIFIED") {
-        toast.success(formatBankVerificationResult(b))
-      } else if (b.verificationStatus === "REJECTED") {
-        toast.error(formatBankVerificationResult(b))
-      } else {
-        toast.info(formatBankVerificationResult(b))
-      }
-    },
+    success: (b) => `${b.bankName} ****${b.accountNumber.slice(-4)} saved — you can withdraw to it`,
     invalidate: [accountKeys.banks],
-    invalidateOnSettled: [accountKeys.banks],
-  })
-
-export const useVerifyBank = () =>
-  useApiMutation(verifyBank, {
-    onSuccess: (b) => {
-      if (b.verificationStatus === "VERIFIED") {
-        toast.success(formatBankVerificationResult(b))
-      } else if (b.verificationStatus === "REJECTED") {
-        toast.error(formatBankVerificationResult(b))
-      } else {
-        toast.info(formatBankVerificationResult(b))
-      }
-    },
-    invalidate: [accountKeys.banks],
-    invalidateOnSettled: [accountKeys.banks],
   })
 
 /** [Admin] Verify or reject a bank by hand (from the "Bank account to verify" notification). */

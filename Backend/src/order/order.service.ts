@@ -29,6 +29,7 @@ import { AdminCreateCashOrderDto } from './dto/admin-create-cash-order.dto';
 import { SrpService } from '../srp/srp.service';
 import { SrpReason } from '../srp/entity/srp-ledger.entity';
 import { BvService } from '../bv/bv.service';
+import { ACTIVE_PERIOD_MONTHS, activeTillFrom, recordSale } from '../user/user-activity';
 
 /** SRP (Sales Reward Points) earned per confirmed sale. */
 const SRP_PER_SALE = 2;
@@ -318,44 +319,38 @@ export class OrderService {
     });
     const sponsorUserId = buyerNode?.sponsorUserId ?? null;
 
-    // SRP (Sales Reward Points): 2 SRP to whoever made this sale — the enrolling sponsor on the
-    // partner's first (activating) order, or the buyer themselves on any later order of their own.
-    if (wasJustActivated) {
-      if (sponsorUserId) {
-        await this.srpService.credit(
-          sponsorUserId,
-          SRP_PER_SALE,
-          SrpReason.PARTNER_JOIN_SALE,
-          'ORDER',
-          String(orderId),
-          manager,
-        );
-        await this.notificationService.create(
-          sponsorUserId,
-          NotificationKey.SRP_CREDITED,
-          `${SRP_PER_SALE} SRP credited`,
-          `${SRP_PER_SALE} SRP credited for enrolling a new partner whose order #${orderId} activated their ID.`,
-          { orderId, srp: SRP_PER_SALE, reason: SrpReason.PARTNER_JOIN_SALE },
-          manager,
-        );
-      }
-    } else {
+    // Whoever made this sale — the enrolling sponsor on the partner's first (activating) order, or
+    // the buyer themselves on any later order of their own. SRP is still recorded for them (not shown in the app).
+    const sellerUserId = wasJustActivated ? sponsorUserId : order.userId;
+    if (sellerUserId) {
       await this.srpService.credit(
-        order.userId,
+        sellerUserId,
         SRP_PER_SALE,
-        SrpReason.SELF_PURCHASE,
+        wasJustActivated ? SrpReason.PARTNER_JOIN_SALE : SrpReason.SELF_PURCHASE,
         'ORDER',
         String(orderId),
         manager,
       );
-      await this.notificationService.create(
-        order.userId,
-        NotificationKey.SRP_CREDITED,
-        `${SRP_PER_SALE} SRP credited`,
-        `${SRP_PER_SALE} SRP credited for your order #${orderId}.`,
-        { orderId, srp: SRP_PER_SALE, reason: SrpReason.SELF_PURCHASE },
-        manager,
-      );
+    }
+
+    // The sale keeps active (3 months more) — or switches back on — everyone it pays: the seller,
+    // the sponsor (direct bonus) and the 5 upline levels (BV level income). It runs before the
+    // commissions below, so an upline switched back on here is paid on this very order.
+    const activeByThisSale = new Set(
+      [sellerUserId, sponsorUserId, ...Object.values(uplineMap)].filter((id): id is number => !!id),
+    );
+    for (const userId of activeByThisSale) {
+      const saleEffect = await recordSale(manager, userId);
+      if (saleEffect === 'REACTIVATED') {
+        await this.notificationService.create(
+          userId,
+          NotificationKey.ACCOUNT_STATUS_CHANGED,
+          'Your VEDORA ID is active again',
+          `Order #${orderId} is a sale in your team — your ID is active again for ${ACTIVE_PERIOD_MONTHS} months and commissions will be credited.`,
+          { orderId, status: UserStatus.ACTIVE },
+          manager,
+        );
+      }
     }
 
     // Get buyer info for notifications
@@ -529,13 +524,16 @@ export class OrderService {
   }
 
   /**
-   * A partner added with "pay later" is PENDING until their first paid order: activate the ID (they
-   * now earn and can add partners) and tell them and their sponsor. Deactivated (INACTIVE) or
-   * blocked accounts are never switched back on by a payment.
+   * A partner added with "pay later" is PENDING until their first paid order: activate the ID for
+   * 3 months from today (they now earn and can add partners) and tell them and their sponsor.
+   * INACTIVE IDs come back on through a sale (recordSale); blocked ones never do.
    */
   private async activateIfPending(manager: EntityManager, userId: number, orderId: number): Promise<boolean> {
     const userRepo = manager.getRepository(User);
-    const result = await userRepo.update({ id: userId, status: UserStatus.PENDING }, { status: UserStatus.ACTIVE });
+    const result = await userRepo.update(
+      { id: userId, status: UserStatus.PENDING },
+      { status: UserStatus.ACTIVE, activeTill: activeTillFrom(new Date()) },
+    );
     if (!result.affected) return false;
 
     const user = await userRepo.findOne({ where: { id: userId } });

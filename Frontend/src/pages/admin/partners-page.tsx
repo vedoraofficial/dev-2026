@@ -111,6 +111,12 @@ function matchesJoined(m: NetworkMember, option: string): boolean {
   return joined >= window.from && joined < window.to
 }
 
+/** The 3 Founders on top (in their fixed order), then everyone else newest joining first. */
+function byFoundersThenNewest(a: NetworkMember, b: NetworkMember): number {
+  if (a.isFounder || b.isFounder) return Number(b.isFounder) - Number(a.isFounder)
+  return (b.joinedAt ?? "").localeCompare(a.joinedAt ?? "")
+}
+
 function DetailRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-4 text-[0.8125rem]">
@@ -247,7 +253,7 @@ export function AdminPartnersPage() {
   const [joined, setJoined] = useState("All time")
   const isSearching = query.trim().length > 0
 
-  const all = network.data ?? []
+  const all = [...(network.data ?? [])].sort(byFoundersThenNewest)
   // Period, level and search narrow everything; the tabs then split what is left by status,
   // so each tab's count is exactly what that tab lists.
   const filtered = all.filter(

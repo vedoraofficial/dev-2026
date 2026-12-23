@@ -44,6 +44,9 @@ export type Bank = {
   accountNumber: string
   bankName: string
   ifscCode: string
+  /** Null on accounts saved before these were asked for */
+  branch?: string | null
+  mobile?: string | null
   verificationStatus: BankVerificationStatus
   /** Penny Drop result: the name registered at the bank */
   verifiedName?: string | null
@@ -68,6 +71,8 @@ export type AddBankInput = {
   accountNumber: string
   bankName: string
   ifscCode: string
+  branch: string
+  mobile: string
   isPrimary?: boolean
 }
 

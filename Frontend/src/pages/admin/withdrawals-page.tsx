@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { ConfirmDialog } from "@/components/common/confirm-dialog"
@@ -15,16 +15,20 @@ import { TablePagination } from "@/components/common/table-pagination"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
-import { RefreshCw } from "lucide-react"
+import { FileSpreadsheet, Loader2, RefreshCw } from "lucide-react"
 import { approveWithdrawal, rejectWithdrawal } from "@/features/wallet/api"
+import { ApproveWithdrawalDialog } from "@/features/wallet/components/approve-withdrawal-dialog"
+import { ExportWithdrawalsDialog } from "@/features/wallet/components/export-withdrawals-dialog"
 import { RejectWithdrawalDialog } from "@/features/wallet/components/reject-withdrawal-dialog"
 import { maskedBank, withdrawalPill } from "@/features/wallet/labels"
 import {
   useAllWithdrawals,
   useApproveWithdrawal,
+  useDownloadWithdrawalExport,
   useRejectWithdrawal,
   useSyncWithdrawalPayout,
   useSyncAllWithdrawals,
+  useWithdrawalExportJobs,
   walletKeys,
 } from "@/features/wallet/queries"
 import type { AdminWithdrawal } from "@/features/wallet/types"
@@ -60,11 +64,47 @@ export function AdminWithdrawalsPage() {
   const reject = useRejectWithdrawal()
   const sync = useSyncWithdrawalPayout()
   const syncAll = useSyncAllWithdrawals()
+  const exportJobsQuery = useWithdrawalExportJobs()
+  const downloadExport = useDownloadWithdrawalExport()
   const queryClient = useQueryClient()
   const [tab, setTab] = useState<Tab>("PENDING")
   const [query, setQuery] = useState("")
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
   const [bulkBusy, setBulkBusy] = useState(false)
+
+  const exportJobs = exportJobsQuery.data ?? []
+  const hasActiveExport = exportJobs.some((j) => j.status === "QUEUED" || j.status === "PROCESSING")
+  const trackedActiveIdsRef = useRef<Set<number>>(new Set())
+
+  useEffect(() => {
+    const activeIds = new Set(
+      exportJobs
+        .filter((j) => j.status === "QUEUED" || j.status === "PROCESSING")
+        .map((j) => j.id),
+    )
+    for (const prevId of trackedActiveIdsRef.current) {
+      if (!activeIds.has(prevId)) {
+        const finished = exportJobs.find((j) => j.id === prevId)
+        if (finished?.status === "READY") {
+          toast.success(
+            `Excel ready: ${finished.fileName}${
+              finished.emailedAt && finished.emailTo ? ` (sent to ${finished.emailTo})` : ""
+            }`,
+            {
+              action: {
+                label: "Download",
+                onClick: () =>
+                  downloadExport.mutate({ jobId: finished.id, fileName: finished.fileName }),
+              },
+            },
+          )
+        } else if (finished?.status === "FAILED") {
+          toast.error(finished.errorMessage || `Export ${finished.fileName} failed.`)
+        }
+      }
+    }
+    trackedActiveIdsRef.current = activeIds
+  }, [exportJobs, downloadExport])
 
   const all = withdrawals.data ?? []
   const byStatus = (s: Tab) => all.filter((w) => w.status === s)
@@ -88,7 +128,7 @@ export function AdminWithdrawalsPage() {
     let done = 0
     for (const r of selectedRows) {
       try {
-        if (action === "approve") await approveWithdrawal(r.id)
+        if (action === "approve") await approveWithdrawal({ id: r.id })
         else await rejectWithdrawal({ id: r.id, remarks })
         done++
       } catch (error) {
@@ -164,16 +204,16 @@ export function AdminWithdrawalsPage() {
       cell: (r) =>
         r.status === "PENDING" ? (
           <>
-            <ConfirmDialog
+            <ApproveWithdrawalDialog
               trigger={
                 <Button size="sm" disabled={approve.isPending || bulkBusy}>
                   Approve
                 </Button>
               }
-              title={`Approve ${wdNo(r.id)}?`}
-              description={`${formatINR(paiseToRupees(r.amount))} to ${r.user.name} (${maskedBank(r.bank)}).`}
-              confirmLabel="Approve"
-              onConfirm={() => approve.mutate(r.id)}
+              what={wdNo(r.id)}
+              summary={`${formatINR(paiseToRupees(r.amount))} to ${r.user.name} (${maskedBank(r.bank)}).`}
+              busy={approve.isPending}
+              onApprove={(utr) => approve.mutate({ id: r.id, utr: utr || undefined })}
             />
             <RejectWithdrawalDialog
               trigger={
@@ -224,7 +264,24 @@ export function AdminWithdrawalsPage() {
         title="Withdrawal Requests"
         subtitle={`${pending.length} pending · ${formatINR(sum(pending))} awaiting approval`}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <ExportWithdrawalsDialog
+              pendingCount={pending.length}
+              trigger={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  title="Export pending withdrawals to Excel (.xlsx)"
+                >
+                  {hasActiveExport ? (
+                    <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                  ) : (
+                    <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5" />
+                  )}
+                  {hasActiveExport ? "Preparing Excel…" : "Export Pending Excel"}
+                </Button>
+              }
+            />
             <Button
               variant="outline"
               size="sm"
@@ -299,9 +356,9 @@ export function AdminWithdrawalsPage() {
                           Approve selected
                         </Button>
                       }
-                      title={`Approve ${selectedRows.length} requests?`}
-                      description={`${formatINR(sum(selectedRows))} in total.`}
-                      confirmLabel="Approve all"
+                      title={`Mark ${selectedRows.length} requests as paid?`}
+                      description={`${formatINR(sum(selectedRows))} in total. This does not send money — approve only after you have made the transfers. To record a UTR, approve requests one by one.`}
+                      confirmLabel="Mark all as paid"
                       onConfirm={() => void bulk("approve")}
                     />
                     <RejectWithdrawalDialog

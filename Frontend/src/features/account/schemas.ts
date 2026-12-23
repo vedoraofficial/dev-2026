@@ -40,20 +40,32 @@ export const changePasswordSchema = z
 export type ChangePasswordValues = z.infer<typeof changePasswordSchema>
 
 /** POST /api/user/bank */
-export const bankSchema = z.object({
-  accountHolderName: z.string().trim().min(3, "Enter the name as in the bank"),
-  accountNumber: z
-    .string()
-    .trim()
-    .regex(/^\d{9,18}$/, "Account number is 9–18 digits"),
-  bankName: z.string().trim().min(2, "Enter the bank name"),
-  ifscCode: z
-    .string()
-    .trim()
-    .toUpperCase()
-    .regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, "IFSC looks like HDFC0001234"),
-  isPrimary: z.boolean(),
-})
+export const bankSchema = z
+  .object({
+    accountHolderName: z.string().trim().min(3, "Enter the name as in the bank"),
+    accountNumber: z
+      .string()
+      .trim()
+      .regex(/^\d{9,18}$/, "Account number is 9–18 digits"),
+    /** Only checked here, not sent: nothing else catches a mistyped number */
+    confirmAccountNumber: z.string().trim(),
+    bankName: z.string().trim().min(2, "Enter the bank name"),
+    ifscCode: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, "IFSC looks like HDFC0001234"),
+    branch: z.string().trim().min(2, "Enter the branch").max(150, "Branch name is too long"),
+    mobile: z
+      .string()
+      .trim()
+      .regex(/^[6-9]\d{9}$/, "Enter a 10-digit mobile number"),
+    isPrimary: z.boolean(),
+  })
+  .refine((v) => v.accountNumber === v.confirmAccountNumber, {
+    path: ["confirmAccountNumber"],
+    message: "Account numbers don't match",
+  })
 export type BankInput = z.input<typeof bankSchema>
 export type BankValues = z.output<typeof bankSchema>
 

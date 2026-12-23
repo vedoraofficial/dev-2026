@@ -31,7 +31,7 @@ export class RegisterPartnerBySponsorDto {
   @IsOptional()
   pan?: string;
 
-  @ApiProperty({ example: '123456789012', description: 'Aadhaar card — one Aadhaar per VEDORA ID', required: false })
+  @ApiProperty({ example: '123456789012', description: 'Aadhaar card (12 digits)', required: false })
   @Transform(({ value }) => (typeof value === 'string' ? value.replace(/\D/g, '') : value))
   @Matches(AADHAAR_PATTERN, { message: 'Aadhaar is 12 digits.' })
   @IsOptional()

@@ -20,12 +20,17 @@ export const policies: Policy[] = [
   },
   {
     title: "ID Activation Criteria",
-    detail: "Monthly activation, SRP and inactive rules",
+    detail: "3-month activation and inactive rules",
+    // detail: "Monthly activation, SRP and inactive rules",
     body: [
-      "A VEDORA ID is Active for a calendar month once at least one confirmed sale is billed to that ID in that month, or the previous month's sale secures the following month automatically.",
-      "Every confirmed sale also credits 2 SRP (Sales Reward Points) to the selling partner's SRP Wallet, up to a maximum balance of 50 SRP.",
-      "If a partner makes no confirmed sale in a given month and is holding 10 SRP or more, the system automatically deducts 10 SRP and marks that month 'Free Active' — the ID stays active without a fresh sale.",
-      "If no sale is made and the SRP balance is below 10, the ID is marked Inactive for that month. No BV or level income is credited to an ID on days it is inactive.",
+      "A VEDORA ID is Active for 3 months from the day it is activated (the day the joining order is paid).",
+      "A sale — a partner you personally added paying their joining order, or a paid order of your own — keeps the ID active for the next 3 months. One sale is enough; more sales in the same 3 months do not add extra months.",
+      "If no sale is made in the 3 months, the ID becomes Inactive. No BV or level income is credited to an ID while it is inactive.",
+      "An inactive ID becomes Active again as soon as a sale is made, for 3 months from that day.",
+      // "A VEDORA ID is Active for a calendar month once at least one confirmed sale is billed to that ID in that month, or the previous month's sale secures the following month automatically.",
+      // "Every confirmed sale also credits 2 SRP (Sales Reward Points) to the selling partner's SRP Wallet, up to a maximum balance of 50 SRP.",
+      // "If a partner makes no confirmed sale in a given month and is holding 10 SRP or more, the system automatically deducts 10 SRP and marks that month 'Free Active' — the ID stays active without a fresh sale.",
+      // "If no sale is made and the SRP balance is below 10, the ID is marked Inactive for that month. No BV or level income is credited to an ID on days it is inactive.",
     ],
   },
   {

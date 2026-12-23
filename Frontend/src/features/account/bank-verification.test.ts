@@ -1,61 +1,32 @@
 import { describe, expect, it } from "vitest"
 
-import { formatBankVerificationResult } from "./queries"
-import type { Bank } from "./types"
+import { bankSchema } from "./schemas"
 
-describe("Bank Verification Status Messaging (Penny Drop)", () => {
-  const baseBank: Bank = {
-    id: 1,
+describe("bankSchema", () => {
+  const valid = {
     accountHolderName: "Rohit Sharma",
     accountNumber: "123456789012",
+    confirmAccountNumber: "123456789012",
     bankName: "HDFC Bank",
-    ifscCode: "HDFC0001234",
-    verificationStatus: "VERIFIED",
+    ifscCode: "hdfc0001234",
+    branch: "Shivajinagar",
+    mobile: "9876543210",
     isPrimary: true,
-    createdAt: "2026-10-25T10:00:00Z",
   }
+  const failingFields = (input: object) =>
+    bankSchema.safeParse(input).error?.issues.map((i) => i.path[0])
 
-  it("Scenario 6: VERIFIED status displays explicit verified message with withdrawal eligibility", () => {
-    const verifiedBank: Bank = {
-      ...baseBank,
-      verificationStatus: "VERIFIED",
-      verifiedName: "ROHIT SHARMA",
-      nameMatchScore: 100,
-    }
-    const message = formatBankVerificationResult(verifiedBank)
-    expect(message).toContain("HDFC Bank ****9012 verified via RazorpayX penny drop")
-    expect(message).toContain("you can withdraw to it")
+  it("accepts complete details and upper-cases the IFSC", () => {
+    expect(bankSchema.parse(valid).ifscCode).toBe("HDFC0001234")
   })
 
-  it("Scenario 7: PENDING status explicitly states verification is in progress (never claims verified)", () => {
-    const pendingBank: Bank = {
-      ...baseBank,
-      verificationStatus: "PENDING",
-      verifiedName: null,
-      nameMatchScore: null,
-    }
-    const message = formatBankVerificationResult(pendingBank)
-    expect(message).toContain("Penny Drop verification is in progress")
-    expect(message).not.toContain("verified successfully")
-    expect(message).not.toContain("you can withdraw to it")
+  it("rejects a mistyped account number", () => {
+    expect(failingFields({ ...valid, confirmAccountNumber: "123456789013" })).toEqual([
+      "confirmAccountNumber",
+    ])
   })
 
-  it("Scenario 8: REJECTED status includes the failure reason", () => {
-    const rejectedBank: Bank = {
-      ...baseBank,
-      verificationStatus: "REJECTED",
-      verificationFailedReason: "Beneficiary name mismatch (score: 12%)",
-    }
-    const message = formatBankVerificationResult(rejectedBank)
-    expect(message).toContain("Bank couldn't be verified")
-    expect(message).toContain("Beneficiary name mismatch")
-    expect(message).not.toContain("verified successfully")
-  })
-
-  it("Scenario 9: Null or unknown status displays truthful neutral fallback", () => {
-    expect(formatBankVerificationResult(null)).toBe("Bank account submitted")
-    expect(formatBankVerificationResult({ ...baseBank, verificationStatus: "UNKNOWN" as any })).toBe(
-      "Bank account details saved",
-    )
+  it("needs a branch and a valid mobile number", () => {
+    expect(failingFields({ ...valid, branch: "", mobile: "12345" })).toEqual(["branch", "mobile"])
   })
 })

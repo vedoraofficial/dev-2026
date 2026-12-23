@@ -344,16 +344,10 @@ export class WalletService {
   // ─── Withdrawal Request ─────────────────────────────────────────────
 
   /**
-   * Partner requests a withdrawal to their verified bank account.
+   * Partner requests a withdrawal to a bank account saved on their profile.
    * Locks the amount from available balance.
    */
   async requestWithdrawal(userId: number, amountInRupees: number, bankId: number) {
-    if (process.env.ENABLE_PAYOUTS !== 'true' && process.env.NODE_ENV !== 'test') {
-      throw new BadRequestException(
-        'Withdrawals are currently under development. Online payouts will be activated soon. Your wallet balance is secure.',
-      );
-    }
-
     if (amountInRupees < 100) {
       throw new BadRequestException('Minimum withdrawal amount is ₹100.');
     }
@@ -361,7 +355,7 @@ export class WalletService {
     const amountInPaise = amountInRupees * 100;
 
     return this.dataSource.transaction(async (manager) => {
-      // Validate bank belongs to user and is VERIFIED
+      // Validate bank belongs to user and Admin hasn't rejected it
       const bank = await manager.getRepository(UserBank).findOne({
         where: { id: bankId },
         relations: { user: true },
@@ -371,8 +365,8 @@ export class WalletService {
         throw new NotFoundException('Bank account not found.');
       }
 
-      if (bank.verificationStatus !== BankVerificationStatus.VERIFIED) {
-        throw new BadRequestException('Withdrawal is only allowed to verified bank accounts.');
+      if (bank.verificationStatus === BankVerificationStatus.REJECTED) {
+        throw new BadRequestException('This bank account was rejected by Admin. Please use another account.');
       }
 
       // Lock balance
@@ -463,7 +457,13 @@ export class WalletService {
 
   // ─── Admin: Approve Withdrawal ──────────────────────────────────────
 
-  async approveWithdrawal(withdrawalId: number, adminUserId: number) {
+  /**
+   * Admin has already paid the partner by bank transfer (from the Excel export);
+   * this only records it. It must never send money itself, or the partner is paid twice.
+   */
+  async approveWithdrawal(withdrawalId: number, adminUserId: number, utr?: string) {
+    const paymentUtr = utr?.trim() || null;
+
     return this.dataSource.transaction(async (manager) => {
       const withdrawalRepo = manager.getRepository(Withdrawal);
 
@@ -482,27 +482,10 @@ export class WalletService {
         throw new BadRequestException('Withdrawal has no bank details associated.');
       }
 
-      // Execute Payout Transfer via RazorpayX
-      const payoutResult = await this.razorpayPayoutService.executePayout({
-        withdrawalId: Number(withdrawal.id),
-        amountPaise: Number(withdrawal.amount),
-        accountNumber: withdrawal.bank.accountNumber,
-        ifscCode: withdrawal.bank.ifscCode,
-        accountHolderName: withdrawal.bank.accountHolderName,
-        phone: withdrawal.user?.mobile,
-        email: withdrawal.user?.email,
-      });
-
-      if (!payoutResult.success) {
-        throw new BadRequestException(`Payout failed: ${payoutResult.remarks}`);
-      }
-
-      // Update status & record payout remarks
       withdrawal.status = WithdrawalStatus.APPROVED;
       withdrawal.adminUserId = adminUserId;
-      withdrawal.adminRemarks = payoutResult.remarks;
-      withdrawal.payoutId = payoutResult.payoutId || payoutResult.referenceId || null;
-      withdrawal.utr = payoutResult.utr || null;
+      withdrawal.adminRemarks = 'Paid by bank transfer';
+      withdrawal.utr = paymentUtr;
       withdrawal.processedAt = new Date();
       await withdrawalRepo.save(withdrawal);
 
@@ -514,13 +497,13 @@ export class WalletService {
         ? `${withdrawal.bank.bankName} (****${withdrawal.bank.accountNumber.slice(-4)})`
         : 'bank account';
       const formattedAmount = this.formatPaise(withdrawal.amount);
-      const utrNote = payoutResult.utr ? ` UTR: ${payoutResult.utr}.` : '';
+      const utrNote = paymentUtr ? ` UTR: ${paymentUtr}.` : '';
       await this.notificationService.create(
         withdrawal.userId,
         NotificationKey.WITHDRAWAL_APPROVED,
         `Withdrawal #${withdrawal.id} approved`,
-        `${formattedAmount} will be credited to ${bankMasked} within 24 hours.${utrNote}`,
-        { withdrawalId: Number(withdrawal.id), amountPaise: Number(withdrawal.amount), utr: payoutResult.utr },
+        `${formattedAmount} was sent to ${bankMasked}. It will be credited within 24 hours.${utrNote}`,
+        { withdrawalId: Number(withdrawal.id), amountPaise: Number(withdrawal.amount), utr: paymentUtr },
         manager,
       );
 
@@ -532,20 +515,19 @@ export class WalletService {
             withdrawalId: Number(withdrawal.id),
             amountFormatted: formattedAmount,
             bankMasked,
-            utr: payoutResult.utr,
+            utr: paymentUtr,
           })
           .catch(() => {});
       }
 
       return {
-        message: 'Withdrawal approved and payout transfer initiated successfully.',
+        message: 'Withdrawal approved and marked as paid.',
         withdrawal: {
           id: Number(withdrawal.id),
           amountFormatted: this.formatPaise(withdrawal.amount),
           status: withdrawal.status,
-          utr: payoutResult.utr,
-          referenceId: payoutResult.referenceId,
-          remarks: payoutResult.remarks,
+          utr: paymentUtr,
+          remarks: withdrawal.adminRemarks,
         },
       };
     });
@@ -638,6 +620,7 @@ export class WalletService {
           }
         : null,
       adminRemarks: w.adminRemarks,
+      utr: w.utr,
       processedAt: w.processedAt,
       createdAt: w.createdAt,
     }));
@@ -678,6 +661,7 @@ export class WalletService {
         ? { id: w.adminUser.id, vedId: w.adminUser.vedId, name: w.adminUser.name }
         : null,
       adminRemarks: w.adminRemarks,
+      utr: w.utr,
       processedAt: w.processedAt,
       createdAt: w.createdAt,
     }));

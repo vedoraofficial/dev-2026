@@ -86,5 +86,35 @@ export type AdminWithdrawal = Withdrawal & {
   adminUser: { id: number; vedId: string; name: string } | null
 }
 
-/** POST /api/wallet/withdraw — `amount` in rupees (minimum ₹100); the bank must be VERIFIED. */
+/** POST /api/wallet/withdraw — `amount` in rupees (minimum ₹100); the bank must not be REJECTED. */
 export type WithdrawInput = { amount: number; bankId: number }
+
+export type WithdrawalExportStatus = "QUEUED" | "PROCESSING" | "READY" | "FAILED" | "EXPIRED"
+
+export type WithdrawalExportJob = {
+  id: number
+  status: WithdrawalExportStatus
+  filterStatus: WithdrawalStatus
+  deliverByEmail: boolean
+  emailTo: string | null
+  emailedAt: string | null
+  totalRows: number
+  processedRows: number
+  fileName: string
+  fileSizeBytes: number | null
+  errorMessage: string | null
+  expiresAt: string | null
+  completedAt: string | null
+  createdAt: string
+}
+
+export type TriggerWithdrawalExportInput = {
+  status?: WithdrawalStatus
+  deliverByEmail?: boolean
+  emailTo?: string
+}
+
+export type TriggerWithdrawalExportResponse = {
+  deduplicated: boolean
+  job: WithdrawalExportJob
+}

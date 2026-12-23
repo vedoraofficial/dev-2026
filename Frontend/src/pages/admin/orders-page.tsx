@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query"
+import { ListFilter } from "lucide-react"
 import { useState } from "react"
 
 import { DataTable, type Column } from "@/components/common/data-table"
+import { FilterSelect } from "@/components/common/filter-select"
 import { FilterTabs } from "@/components/common/filter-tabs"
 import { MonoId } from "@/components/common/mono-id"
 import { PageBody, PageHeader } from "@/components/common/page-header"
@@ -12,6 +14,7 @@ import { StatusPill } from "@/components/common/status-pill"
 import { TablePagination } from "@/components/common/table-pagination"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { CancelOrderDialog } from "@/features/orders/components/cancel-order-dialog"
 import { CashOrderDialog } from "@/features/orders/components/cash-order-dialog"
 import { MarkDeliveredDialog } from "@/features/orders/components/mark-delivered-dialog"
@@ -28,8 +31,8 @@ import {
   stagePill,
   type OrderStage,
 } from "@/features/orders/labels"
-import { useAllOrders } from "@/features/orders/queries"
 import { deliverySla } from "@/features/orders/sla"
+import { useAllOrders } from "@/features/orders/queries"
 import type { ApiOrder } from "@/features/orders/types"
 import { useReconcilePayments } from "@/features/payments/queries"
 import { useProducts } from "@/features/products/queries"
@@ -44,6 +47,37 @@ import { paiseToRupees } from "@/lib/money"
 
 type Tab = "all" | OrderStage
 const PAGE_SIZE = 15
+
+const PAYMENT_OPTIONS = ["All", "Wallet", "Razorpay", "Cash"]
+const PERIOD_OPTIONS = ["All", "Monthly", "Quarterly", "Financial year"]
+
+/**
+ * Start of the current period: Monthly = 1st of this month · Quarterly = this quarter
+ * (Apr–Jun, Jul–Sep, Oct–Dec, Jan–Mar) · Financial year = 1 April of the running FY. Null = all.
+ */
+function periodStart(option: string, now = new Date()): Date | null {
+  const y = now.getFullYear()
+  const m = now.getMonth()
+  switch (option) {
+    case "Monthly":
+      return new Date(y, m, 1)
+    case "Quarterly":
+      return new Date(y, m - (m % 3), 1)
+    case "Financial year":
+      return m >= 3 ? new Date(y, 3, 1) : new Date(y - 1, 3, 1)
+    default:
+      return null
+  }
+}
+
+function matchesPayment(o: ApiOrder, payment: string) {
+  return payment === "All" || paymentMethodLabel[o.paymentMethod] === payment
+}
+
+function matchesPeriod(o: ApiOrder, period: string) {
+  const from = periodStart(period)
+  return !from || new Date(o.createdAt) >= from
+}
 
 const isToday = (iso: string) => new Date(iso).toDateString() === new Date().toDateString()
 const sumRupees = (orders: ApiOrder[]) =>
@@ -69,30 +103,41 @@ export function AdminOrdersPage() {
   const [query, setQuery] = useState("")
   const [page, setPage] = useState(1)
   const [openId, setOpenId] = useState<number | null>(null)
+  // Filter button: payment method and current period — narrow the list, the counts and the export
+  const [payment, setPayment] = useState("All")
+  const [period, setPeriod] = useState("All")
+  const activeFilters = Number(payment !== "All") + Number(period !== "All")
 
-  const list = orders.data ?? []
+  const allOrders = orders.data ?? []
+  const list = allOrders.filter((o) => matchesPayment(o, payment) && matchesPeriod(o, period))
 
-  // Shiprocket sometimes assigns an AWB without the order's own status ever reaching SHIPPED
-  // (e.g. a crash mid-save). Catch those here by checking tracking for every "confirmed" order,
-  // so they show up under Shipped instead of being stuck.
-  const confirmedIds = list.filter((o) => orderStage(o) === "confirmed").map((o) => o.id)
+  // "Confirmed" orders may already have a real AWB in Shiprocket if an earlier save was
+  // interrupted (saved there, but our own order status never caught up). Check each one's
+  // tracking — our own DB, same endpoint the tracking section already uses — and treat it as
+  // Shipped the moment the page loads, instead of waiting for a manual Refresh.
+  const confirmedIds = allOrders.filter((o) => orderStage(o) === "confirmed").map((o) => o.id)
   const shippedOverride = useQuery({
-    queryKey: ["orders", "shipped-override", confirmedIds],
-    queryFn: () =>
-      mapLimit(confirmedIds, 6, async (id) => {
+    queryKey: ["admin-orders", "shipped-override", confirmedIds],
+    queryFn: async () => {
+      const results = await mapLimit(confirmedIds, 6, async (id) => {
         try {
-          const t = await getOrderTracking(id)
-          return t?.awbCode ? id : null
+          const tracking = await getOrderTracking(id)
+          return [id, tracking.awbCode] as const
         } catch {
-          return null
+          return [id, null] as const
         }
-      }),
+      })
+      return new Map(results.filter(([, awb]) => !!awb))
+    },
     enabled: confirmedIds.length > 0,
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
   })
-  const awbByOrderId = new Set(shippedOverride.data?.filter((id): id is number => id !== null))
-  const stageOf = (o: ApiOrder): OrderStage =>
-    orderStage(o) === "confirmed" && awbByOrderId.has(o.id) ? "shipped" : orderStage(o)
+  const awbByOrderId = shippedOverride.data ?? new Map<number, string | null>()
+
+  const stageOf = (o: ApiOrder): OrderStage => {
+    const stage = orderStage(o)
+    return stage === "confirmed" && awbByOrderId.has(o.id) ? "shipped" : stage
+  }
 
   const inStage = (stage: Tab) => list.filter((o) => stage === "all" || stageOf(o) === stage)
   const rows = inStage(tab).filter((o) => matchesQuery(o, query))
@@ -104,7 +149,7 @@ export function AdminOrdersPage() {
   const confirmed = inStage("confirmed")
   const refunded = inStage("refunded")
 
-  const filterKey = `${tab}|${query}`
+  const filterKey = `${tab}|${query}|${payment}|${period}`
   const [syncedKey, setSyncedKey] = useState(filterKey)
   if (filterKey !== syncedKey) {
     setSyncedKey(filterKey)
@@ -193,7 +238,7 @@ export function AdminOrdersPage() {
 
   const exportCsv = () =>
     downloadCsv(
-      "vedora-orders.csv",
+      `vedora-orders-${payment}-${period}.csv`.toLowerCase().replace(/\s+/g, "-"),
       [
         "Order",
         "Date",
@@ -293,16 +338,54 @@ export function AdminOrdersPage() {
               onValueChange={(v) => setTab(v as Tab)}
               aria-label="Order status"
             />
-            <Button variant="outline" disabled={rows.length === 0} onClick={exportCsv}>
-              Export
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button variant="outline">
+                    <ListFilter aria-hidden />
+                    {activeFilters ? `Filter · ${activeFilters}` : "Filter"}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-64 space-y-3">
+                  <FilterSelect
+                    label="Payment"
+                    options={PAYMENT_OPTIONS}
+                    defaultValue={payment}
+                    onValueChange={setPayment}
+                    className="w-full"
+                  />
+                  <FilterSelect
+                    label="Period"
+                    options={PERIOD_OPTIONS}
+                    defaultValue={period}
+                    onValueChange={setPeriod}
+                    className="w-full"
+                  />
+                  <Button
+                    variant="quiet"
+                    size="sm"
+                    className="w-full"
+                    disabled={!activeFilters}
+                    onClick={() => {
+                      setPayment("All")
+                      setPeriod("All")
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                </PopoverContent>
+              </Popover>
+              <Button variant="outline" disabled={rows.length === 0} onClick={exportCsv}>
+                Export
+              </Button>
+            </div>
           </div>
           <QueryState query={orders} rows={6}>
             <DataTable
               columns={columns}
               rows={pageRows}
               getRowKey={(r) => r.id}
-              emptyMessage={list.length ? "No orders match." : "No orders yet."}
+              emptyMessage={allOrders.length ? "No orders match." : "No orders yet."}
             />
             <TablePagination
               key={filterKey}

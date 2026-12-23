@@ -11,6 +11,7 @@ import { UpdateProfileDetailsDto } from './dto/profile-details.dto';
 import { UserBank, BankVerificationStatus } from './entity/user-bank.entity';
 import { UserProfile } from './entity/user-profile.entity';
 import { generateNextVedId } from '../common/utils/ved-id.generator';
+import { activeTillFrom } from './user-activity';
 import { RazorpayBankVerificationService } from '../bank-verification/razorpay-bank-verification.service';
 import { NotificationService } from '../notification/notification.service';
 import { NotificationKey } from '../notification/notification.constants';
@@ -213,6 +214,8 @@ export class UserService {
     }
 
     user.status = dto.status;
+    // Admin switching an ID on gives it 3 months from today.
+    if (dto.status === UserStatus.ACTIVE) user.activeTill = activeTillFrom(new Date());
     const updated = await this.userRepo.save(user);
 
     // In-app Notification: ACCOUNT_STATUS_CHANGED
@@ -238,12 +241,8 @@ export class UserService {
     return this.userBankRepo.find({ where: { user: { id: userId } }, order: { isPrimary: 'DESC', createdAt: 'DESC' } });
   }
 
+  /** Saves the bank as entered (no penny drop); Admin pays withdrawals to it by hand. */
   async addBankAccount(userId: number, dto: AddBankDetailsDto): Promise<UserBank> {
-    if (process.env.ENABLE_PENNY_DROP !== 'true' && process.env.ENABLE_PAYOUTS !== 'true' && process.env.NODE_ENV !== 'test') {
-      throw new BadRequestException(
-        'Penny Drop bank verification is currently under development. Adding bank accounts will be enabled in an upcoming release.',
-      );
-    }
     const user = await this.findById(userId);
     const existingBanks = await this.userBankRepo.find({ where: { user: { id: userId } } });
 
@@ -275,25 +274,6 @@ export class UserService {
       await this.userBankRepo.update({ user: { id: userId } }, { isPrimary: false });
     }
 
-    // Trigger RazorpayX Penny Drop Verification
-    const verification = await this.bankVerificationService.verifyBankAccount({
-      accountNumber: accountNum,
-      ifscCode: ifscUpper,
-      accountHolderName: dto.accountHolderName,
-      userName: user.name,
-      phone: user.mobile,
-    });
-
-    const isVerified = verification.isValid && verification.accountStatus === 'VALID';
-
-    // REQUIREMENT: Must be verified by penny drop before saving; otherwise fail and do not save!
-    if (!isVerified) {
-      throw new BadRequestException(
-        verification.failureReason ||
-          'Bank account verification failed via RazorpayX penny drop. Please check your account number and IFSC code.',
-      );
-    }
-
     const newBank = this.userBankRepo.create({
       user,
       accountHolderName: dto.accountHolderName,
@@ -301,25 +281,20 @@ export class UserService {
       bankName: dto.bankName,
       ifscCode: ifscUpper,
       isPrimary,
-      verificationStatus: BankVerificationStatus.VERIFIED,
-      verifiedName: verification.registeredName || dto.accountHolderName,
-      nameMatchScore: verification.nameMatchScore,
-      nameMatchResult: verification.nameMatchResult,
-      utr: verification.utr || null,
-      verificationReferenceId: verification.referenceId || null,
-      verificationFailedReason: null,
-      verifiedAt: new Date(),
+      branch: dto.branch.trim(),
+      mobile: dto.mobile,
+      verificationStatus: BankVerificationStatus.PENDING,
     });
 
     const savedBank = await this.userBankRepo.save(newBank);
     const bankMasked = `${dto.bankName} (XX${accountNum.slice(-4)})`;
 
-    // In-app Notification: BANK_VERIFIED
+    // In-app Notification: BANK_ADDED
     await this.notificationService.create(
       userId,
-      NotificationKey.BANK_VERIFIED,
-      'Bank account verified',
-      `${bankMasked} was verified via RazorpayX penny drop and added to your profile. You can withdraw to it.`,
+      NotificationKey.BANK_ADDED,
+      'Bank account added',
+      `${bankMasked} was added to your profile. You can withdraw to it.`,
       { bankId: savedBank.id, bankMasked, status: savedBank.verificationStatus },
     );
 

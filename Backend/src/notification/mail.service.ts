@@ -5,7 +5,8 @@ import { OAuth2Client } from 'google-auth-library';
 
 export interface MailAttachment {
   filename: string;
-  content: Buffer;
+  content?: Buffer;
+  path?: string;
   contentType?: string;
 }
 
@@ -287,6 +288,48 @@ info@vedoraofficial.com`;
       to,
       `Payment Disbursed - ${data.amountFormatted} (#${data.withdrawalId}) - Vedora`,
       text,
+    );
+  }
+
+  /**
+   * Sends the generated withdrawal export Excel file attached via disk stream.
+   */
+  async sendWithdrawalExportReadyEmail(
+    to: string,
+    data: {
+      fileName: string;
+      filePath: string;
+      totalRows: number;
+      filterStatus: string;
+      requestedAtIst: string;
+    },
+  ): Promise<SendMailResult> {
+    const text = `Hello,
+
+Your requested ${data.filterStatus} withdrawals Excel export is ready.
+
+Export Summary:
+  File Name: ${data.fileName}
+  Records Included: ${data.totalRows}
+  Requested At: ${data.requestedAtIst}
+
+The Excel (.xlsx) file is attached to this email and is also available for direct download from the Admin Withdrawals page for 24 hours.
+
+Warm regards,
+Team VEDORA
+info@vedoraofficial.com`;
+
+    return this.sendMail(
+      to,
+      `Withdrawals Excel Ready (${data.totalRows} ${data.filterStatus}) - ${data.requestedAtIst}`,
+      text,
+      [
+        {
+          filename: data.fileName,
+          path: data.filePath,
+          contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        },
+      ],
     );
   }
 }

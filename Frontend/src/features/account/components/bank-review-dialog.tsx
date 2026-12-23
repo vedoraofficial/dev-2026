@@ -62,7 +62,7 @@ export function BankReviewDialog({ bankId, summary, onClose, onDone }: Props) {
           <DialogDescription>{summary}</DialogDescription>
         </DialogHeader>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          The partner can withdraw only to a verified account. Check the account holder name against
+          The partner can't withdraw to a rejected account. Check the account holder name against
           the partner&apos;s documents before verifying.
         </p>
         {rejecting ? (

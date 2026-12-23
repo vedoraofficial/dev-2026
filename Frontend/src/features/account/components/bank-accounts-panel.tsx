@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod"
-import { AlertCircle, Plus } from "lucide-react"
+import { Plus } from "lucide-react"
 import { useState } from "react"
 import { Controller, useForm } from "react-hook-form"
 
@@ -7,7 +7,7 @@ import { ConfirmDialog } from "@/components/common/confirm-dialog"
 import { FormField } from "@/components/common/form-field"
 import { Panel, PanelHeader } from "@/components/common/panel"
 import { QueryState } from "@/components/common/query-state"
-import { StatusPill, type PillVariant } from "@/components/common/status-pill"
+import { StatusPill } from "@/components/common/status-pill"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
@@ -16,22 +16,17 @@ import {
   useBanks,
   useDeleteBank,
   useSetPrimaryBank,
-  useVerifyBank,
 } from "@/features/account/queries"
 import { bankSchema, type BankInput, type BankValues } from "@/features/account/schemas"
-import type { BankVerificationStatus } from "@/features/account/types"
-
-const verificationPill: Record<BankVerificationStatus, { label: string; variant: PillVariant }> = {
-  VERIFIED: { label: "Verified", variant: "success" },
-  PENDING: { label: "Verification pending", variant: "pending" },
-  REJECTED: { label: "Rejected", variant: "danger" },
-}
 
 const blankBank: BankInput = {
   accountHolderName: "",
   accountNumber: "",
+  confirmAccountNumber: "",
   bankName: "",
   ifscCode: "",
+  branch: "",
+  mobile: "",
   isPrimary: false,
 }
 
@@ -51,7 +46,10 @@ function AddBankForm({ first, onDone }: { first: boolean; onDone: () => void }) 
   return (
     <form
       noValidate
-      onSubmit={handleSubmit((v) => addBank.mutate(v, { onSuccess: onDone }))}
+      onSubmit={handleSubmit((values) => {
+        const { confirmAccountNumber: _confirm, ...bank } = values
+        addBank.mutate(bank, { onSuccess: onDone })
+      })}
       className="space-y-4 rounded-xl border border-border bg-field/40 p-4"
     >
       <div className="grid gap-4 sm:grid-cols-2">
@@ -84,6 +82,21 @@ function AddBankForm({ first, onDone }: { first: boolean; onDone: () => void }) 
             {...register("accountNumber")}
           />
         </FormField>
+        <FormField
+          label="Confirm account number"
+          htmlFor="confirmAccountNumber"
+          error={errors.confirmAccountNumber?.message}
+        >
+          <Input
+            id="confirmAccountNumber"
+            inputMode="numeric"
+            maxLength={18}
+            autoComplete="off"
+            className="font-mono"
+            aria-invalid={!!errors.confirmAccountNumber}
+            {...register("confirmAccountNumber")}
+          />
+        </FormField>
         <FormField label="IFSC" htmlFor="ifscCode" error={errors.ifscCode?.message}>
           <Input
             id="ifscCode"
@@ -93,6 +106,25 @@ function AddBankForm({ first, onDone }: { first: boolean; onDone: () => void }) 
             className="font-mono uppercase placeholder:normal-case"
             aria-invalid={!!errors.ifscCode}
             {...register("ifscCode")}
+          />
+        </FormField>
+        <FormField label="Branch" htmlFor="branch" error={errors.branch?.message}>
+          <Input
+            id="branch"
+            maxLength={150}
+            aria-invalid={!!errors.branch}
+            {...register("branch")}
+          />
+        </FormField>
+        <FormField label="Mobile number" htmlFor="bankMobile" error={errors.mobile?.message}>
+          <Input
+            id="bankMobile"
+            type="tel"
+            inputMode="numeric"
+            maxLength={10}
+            className="font-mono"
+            aria-invalid={!!errors.mobile}
+            {...register("mobile")}
           />
         </FormField>
       </div>
@@ -111,14 +143,14 @@ function AddBankForm({ first, onDone }: { first: boolean; onDone: () => void }) 
         )}
       />
       <p className="text-[0.6875rem] text-muted-foreground">
-        * RazorpayX penny drop verification (₹1 transfer) will be performed to verify this account before saving.
+        Check the details carefully — withdrawals are paid to exactly this account.
       </p>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="quiet" onClick={onDone}>
           Cancel
         </Button>
         <Button type="submit" disabled={addBank.isPending}>
-          {addBank.isPending ? "Verifying with Penny Drop…" : "Verify & Save Account"}
+          {addBank.isPending ? "Saving…" : "Save account"}
         </Button>
       </div>
     </form>
@@ -129,7 +161,6 @@ function AddBankForm({ first, onDone }: { first: boolean; onDone: () => void }) 
 export function BankAccountsPanel() {
   const banks = useBanks()
   const setPrimary = useSetPrimaryBank()
-  const verify = useVerifyBank()
   const deleteBank = useDeleteBank()
   const [adding, setAdding] = useState(false)
   const list = banks.data ?? []
@@ -140,23 +171,14 @@ export function BankAccountsPanel() {
         title="Bank details for payout"
         aside={
           adding ? null : (
-            <Button size="sm" variant="outline" disabled title="Bank account addition is currently under development">
-              <Plus /> Add account (Coming Soon)
+            <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
+              <Plus /> Add account
             </Button>
           )
         }
       />
       <QueryState query={banks} rows={2}>
         <div className="space-y-3">
-          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-200">
-            <div className="flex items-center gap-2 font-medium text-amber-300">
-              <AlertCircle className="size-4 shrink-0 text-amber-400" />
-              <span>Penny Drop & Bank Verification Under Development</span>
-            </div>
-            <p className="mt-1 leading-relaxed text-muted-foreground">
-              RazorpayX Penny Drop verification and automated payouts are currently under development. Adding and verifying bank accounts will be enabled in an upcoming release.
-            </p>
-          </div>
           {adding ? (
             <AddBankForm first={list.length === 0} onDone={() => setAdding(false)} />
           ) : null}
@@ -179,7 +201,11 @@ export function BankAccountsPanel() {
                 </p>
                 <p className="text-[0.6875rem] text-muted-foreground">
                   {b.accountHolderName} · <span className="font-mono">{b.ifscCode}</span>
+                  {b.branch ? ` · ${b.branch}` : ""}
                 </p>
+                {b.mobile ? (
+                  <p className="font-mono text-[0.6875rem] text-muted-foreground">{b.mobile}</p>
+                ) : null}
                 {b.verifiedName ? (
                   <p className="text-[0.6875rem] text-muted-foreground">
                     Name at bank: <span className="text-foreground/85">{b.verifiedName}</span>
@@ -194,19 +220,8 @@ export function BankAccountsPanel() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {b.isPrimary ? <StatusPill variant="gold">Primary</StatusPill> : null}
-                <StatusPill variant={verificationPill[b.verificationStatus].variant}>
-                  {verificationPill[b.verificationStatus].label}
-                </StatusPill>
-                {b.verificationStatus !== "VERIFIED" ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={true}
-                    title="Penny Drop verification is currently under development"
-                    onClick={() => verify.mutate(b.id)}
-                  >
-                    Verify now (Coming Soon)
-                  </Button>
+                {b.verificationStatus === "REJECTED" ? (
+                  <StatusPill variant="danger">Rejected</StatusPill>
                 ) : null}
                 {!b.isPrimary ? (
                   <Button
@@ -235,8 +250,7 @@ export function BankAccountsPanel() {
           ))}
           {list.length > 0 ? (
             <p className="text-[0.6875rem] leading-relaxed text-muted-foreground">
-              Withdrawals go only to a verified account. We check each account by sending ₹1 to it
-              and matching the name at the bank; Admin can also verify it by hand.
+              Admin pays your withdrawals to the account you choose when you request one.
             </p>
           ) : null}
         </div>

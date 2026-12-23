@@ -42,3 +42,7 @@ Thumbs.db
 
 # Docker
 .dockerignore
+
+# Generated export files
+/storage
+

@@ -50,7 +50,7 @@ export class RegisterWithOrderDto extends OmitType(RegisterPartnerBySponsorDto, 
   @Matches(PAN_PATTERN, { message: 'Enter a valid PAN, e.g. ABCDE1234F.' })
   pan: string;
 
-  @ApiProperty({ example: '123456789012', description: 'Aadhaar card — one Aadhaar per VEDORA ID' })
+  @ApiProperty({ example: '123456789012', description: 'Aadhaar card — 12 digits' })
   @Transform(({ value }) => (typeof value === 'string' ? value.replace(/\D/g, '') : value))
   @Matches(AADHAAR_PATTERN, { message: 'Aadhaar is 12 digits.' })
   aadhaar: string;

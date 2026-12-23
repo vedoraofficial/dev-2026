@@ -6,7 +6,7 @@ import { Section, SectionHeading } from "@/website/components/common/section"
 import { Button } from "@/website/components/ui/button"
 import { IncomeTable } from "@/website/features/business/components/income-table"
 import { LevelBars } from "@/website/features/business/components/level-bars"
-import { SrpCard } from "@/website/features/business/components/srp-card"
+// import { SrpCard } from "@/website/features/business/components/srp-card"
 import {
   HOW_IT_WORKS,
   INCOME_DISCLAIMER,
@@ -133,18 +133,18 @@ export function BusinessPage() {
             kicker="Staying active"
             title={
               <>
-                One sale a month keeps
+                One sale every 3 months keeps
                 <br className="hidden sm:block" /> your income flowing
               </>
             }
-            description="Your ID must be active to receive BV level income. You become active with your first purchase, the following month is free, and from then on one confirmed sale each month keeps you active."
+            description="Your ID must be active to receive BV level income. Your ID is active for 3 months from joining, and one sale in those 3 months — a partner you add, or your own order — keeps it active for the next 3 months."
             className="mb-4 md:mb-4"
           />
           <p className="text-[0.9375rem] leading-relaxed text-muted-foreground">
-            Inactive days earn no BV income. One confirmed sale reactivates you instantly.
+            Inactive days earn no BV income. One sale reactivates you instantly for 3 months.
           </p>
         </div>
-        <SrpCard />
+        {/* <SrpCard /> */}
       </Section>
 
       <Section id="register" containerClassName="grid items-start gap-10 lg:grid-cols-2 lg:gap-14">
