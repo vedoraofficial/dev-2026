@@ -60,7 +60,7 @@ export function PartnerWalletPage() {
               Add money
             </Button>
             <Button variant="outline" onClick={focusWithdrawPanel}>
-              Request withdrawal <span className="ml-1 text-[0.625rem] font-medium text-amber-400 uppercase tracking-wider">(Coming Soon)</span>
+              Request withdrawal
             </Button>
           </div>
         }
