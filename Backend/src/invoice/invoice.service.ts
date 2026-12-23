@@ -127,7 +127,7 @@ export class InvoiceService implements EntitySubscriberInterface {
               userId,
               financialYear: fy,
               seq,
-              invoiceNumber: `VED/${fy}/${String(seq).padStart(6, '0')}`,
+              invoiceNumber: `VED/${fy}/${seq}`,
             }),
           );
           await manager

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { WalletService } from './wallet.service';
 import { WithdrawalStatus } from './entity/withdrawal.entity';
+import { BankVerificationStatus } from '../user/entity/user-bank.entity';
 import { TransactionType, TransactionCategory } from './entity/wallet-transaction.entity';
 
 describe('WalletService Withdrawal & Payout Reversal Integrity', () => {
@@ -74,7 +75,7 @@ describe('WalletService Withdrawal & Payout Reversal Integrity', () => {
   });
 
   describe('Withdrawal Approval', () => {
-    it('should execute payout and record payoutId and utr on withdrawal entity', async () => {
+    it('records the UTR and never sends money through RazorpayX', async () => {
       const mockWithdrawal: any = {
         id: 10,
         userId: 5,
@@ -91,14 +92,6 @@ describe('WalletService Withdrawal & Payout Reversal Integrity', () => {
 
       mockWithdrawalRepo.findOne.mockResolvedValue(mockWithdrawal);
 
-      mockRazorpayPayoutService.executePayout.mockResolvedValue({
-        success: true,
-        payoutId: 'pout_approved_123',
-        utr: 'CMS_UTR_999',
-        referenceId: 'pout_approved_123',
-        remarks: 'Payout successful',
-      });
-
       // Mock wallet locked balance check in confirmWithdrawal
       const mockWallet = {
         id: 1,
@@ -112,12 +105,45 @@ describe('WalletService Withdrawal & Payout Reversal Integrity', () => {
         getOne: vi.fn().mockResolvedValue(mockWallet),
       });
 
-      const res = await walletService.approveWithdrawal(10, 1);
+      const res = await walletService.approveWithdrawal(10, 1, ' CMS_UTR_999 ');
 
       expect(res.withdrawal.status).toBe(WithdrawalStatus.APPROVED);
-      expect(mockWithdrawal.payoutId).toBe('pout_approved_123');
+      expect(mockRazorpayPayoutService.executePayout).not.toHaveBeenCalled();
+      expect(mockWalletRepo.update).toHaveBeenCalledTimes(1);
       expect(mockWithdrawal.utr).toBe('CMS_UTR_999');
       expect(mockWithdrawalRepo.save).toHaveBeenCalled();
+    });
+  });
+
+  describe('Withdrawal Request', () => {
+    const bank = (verificationStatus: BankVerificationStatus) => ({
+      id: 3,
+      bankName: 'SBI',
+      accountNumber: '123456789012',
+      ifscCode: 'SBIN0000284',
+      verificationStatus,
+      user: { id: 5, name: 'Rahul', vedId: 'VED000005' },
+    });
+
+    it('accepts a saved bank that was never verified', async () => {
+      mockBankRepo.findOne.mockResolvedValue(bank(BankVerificationStatus.PENDING));
+      mockWithdrawalRepo.create = vi.fn((d) => ({ id: 20, ...d }));
+      mockWithdrawalRepo.find = vi.fn().mockResolvedValue([]);
+      mockWalletRepo.findOne.mockResolvedValue({ id: 1, availableBalance: 50000 });
+      vi.spyOn(walletService, 'lockBalance').mockResolvedValue(undefined as any);
+
+      await walletService.requestWithdrawal(5, 500, 3);
+
+      expect(walletService.lockBalance).toHaveBeenCalledWith(5, 50000, expect.anything());
+      expect(mockWithdrawalRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ bankId: 3, amount: 50000, status: WithdrawalStatus.PENDING }),
+      );
+    });
+
+    it('refuses a bank that Admin rejected', async () => {
+      mockBankRepo.findOne.mockResolvedValue(bank(BankVerificationStatus.REJECTED));
+      await expect(walletService.requestWithdrawal(5, 500, 3)).rejects.toThrow('rejected by Admin');
+      expect(mockWithdrawalRepo.save).not.toHaveBeenCalled();
     });
   });
 

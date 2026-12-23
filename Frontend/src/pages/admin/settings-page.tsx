@@ -33,7 +33,7 @@ const initialSettings: Settings = {
   minPayout: "₹ 100",
   fee: "₹ 0 (Free)",
   window: "Immediate lock / Admin review",
-  pan: "Verified bank account required",
+  pan: "Bank account required",
 }
 
 function ToggleRow({

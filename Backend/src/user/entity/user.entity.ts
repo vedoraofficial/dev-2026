@@ -53,6 +53,13 @@ export class User {
   @Column({ type: 'varchar', length: 20, default: UserStatus.PENDING })
   status: UserStatus;
 
+  /**
+   * A partner's ID is active until this moment: 3 months from activation, moved 3 months on by a
+   * sale (see user-activity.ts). The daily check switches the ID to INACTIVE once it has passed.
+   */
+  @Column({ name: 'active_till', type: 'timestamptz', precision: 3, nullable: true })
+  activeTill: Date | null;
+
   @OneToMany(() => UserBank, bank => bank.user, { cascade: true })
   banks: UserBank[];
 

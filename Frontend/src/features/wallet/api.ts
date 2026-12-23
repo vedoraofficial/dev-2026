@@ -58,8 +58,16 @@ export async function getAllWithdrawals(status?: WithdrawalStatus): Promise<Admi
 }
 
 /** PATCH /api/wallet/admin/withdrawal/:id/approve — [Admin] */
-export async function approveWithdrawal(id: number): Promise<{ message: string }> {
-  const { data } = await api.patch<{ message: string }>(`/wallet/admin/withdrawal/${id}/approve`)
+export async function approveWithdrawal({
+  id,
+  utr,
+}: {
+  id: number
+  utr?: string
+}): Promise<{ message: string }> {
+  const { data } = await api.patch<{ message: string }>(`/wallet/admin/withdrawal/${id}/approve`, {
+    utr,
+  })
   return data
 }
 

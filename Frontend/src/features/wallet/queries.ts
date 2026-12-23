@@ -59,7 +59,7 @@ export const useAllWithdrawals = (status?: WithdrawalStatus) =>
 
 export const useApproveWithdrawal = () =>
   useApiMutation(approveWithdrawal, {
-    success: "Withdrawal approved",
+    success: "Withdrawal marked as paid",
     invalidate: [walletKeys.all],
   })
 

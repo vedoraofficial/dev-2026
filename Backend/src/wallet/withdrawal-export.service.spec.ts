@@ -113,6 +113,8 @@ describe('WithdrawalExportService', () => {
         bankName: 'HDFC Bank',
         accountNumber: '0001234567890',
         ifscCode: 'HDFC0000123',
+        branch: 'Shivajinagar',
+        bankMobile: '9876500000',
         verificationStatus: 'VERIFIED',
       },
       {
@@ -199,6 +201,8 @@ describe('WithdrawalExportService', () => {
     expect(row1.getCell(1).value).toBe(10);
     expect(row1.getCell(8).value).toBe(1500.5);
     expect(row1.getCell(12).value).toBe('0001234567890');
+    expect(row1.getCell(14).value).toBe('Shivajinagar');
+    expect(row1.getCell(15).value).toBe('9876500000');
 
     expect(mockNotificationService.create).toHaveBeenCalledTimes(1);
     expect(mockMailService.sendWithdrawalExportReadyEmail).toHaveBeenCalledWith(

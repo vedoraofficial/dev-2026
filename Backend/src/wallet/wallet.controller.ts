@@ -26,6 +26,7 @@ import { WalletTransactionsQueryDto } from './dto/wallet-transactions-query.dto'
 import { RequestWithdrawalDto } from './dto/request-withdrawal.dto';
 import { TopupWalletDto } from './dto/topup-wallet.dto';
 import { AdminWithdrawalActionDto } from './dto/admin-withdrawal-action.dto';
+import { ApproveWithdrawalDto } from './dto/approve-withdrawal.dto';
 import { ExportWithdrawalsDto } from './dto/export-withdrawals.dto';
 import { WithdrawalStatus } from './entity/withdrawal.entity';
 import { RateLimit, RateLimitGuard } from '../common/guards/rate-limit.guard';
@@ -71,7 +72,7 @@ export class WalletController {
   @UseGuards(AuthGuard('jwt'), RateLimitGuard)
   @RateLimit({ windowMs: 60000, max: 10, message: 'Too many withdrawal requests. Please try again later.' })
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Request withdrawal to verified bank account (min ₹100)' })
+  @ApiOperation({ summary: 'Request withdrawal to a saved bank account (min ₹100)' })
   async requestWithdrawal(@Request() req: any, @Body() dto: RequestWithdrawalDto) {
     return this.walletService.requestWithdrawal(req.user.sub, dto.amount, dto.bankId);
   }
@@ -100,9 +101,13 @@ export class WalletController {
   @Roles('ADMIN')
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: '[Admin] Approve a pending withdrawal' })
-  async approveWithdrawal(@Param('id', ParseIntPipe) id: number, @Request() req: any) {
-    return this.walletService.approveWithdrawal(id, req.user.sub);
+  @ApiOperation({ summary: '[Admin] Mark a pending withdrawal as paid (does not transfer money)' })
+  async approveWithdrawal(
+    @Param('id', ParseIntPipe) id: number,
+    @Request() req: any,
+    @Body() dto: ApproveWithdrawalDto,
+  ) {
+    return this.walletService.approveWithdrawal(id, req.user.sub, dto?.utr);
   }
 
   @Patch('admin/withdrawal/:id/reject')

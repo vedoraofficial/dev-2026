@@ -17,6 +17,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { FileSpreadsheet, Loader2, RefreshCw } from "lucide-react"
 import { approveWithdrawal, rejectWithdrawal } from "@/features/wallet/api"
+import { ApproveWithdrawalDialog } from "@/features/wallet/components/approve-withdrawal-dialog"
 import { ExportWithdrawalsDialog } from "@/features/wallet/components/export-withdrawals-dialog"
 import { RejectWithdrawalDialog } from "@/features/wallet/components/reject-withdrawal-dialog"
 import { maskedBank, withdrawalPill } from "@/features/wallet/labels"
@@ -127,7 +128,7 @@ export function AdminWithdrawalsPage() {
     let done = 0
     for (const r of selectedRows) {
       try {
-        if (action === "approve") await approveWithdrawal(r.id)
+        if (action === "approve") await approveWithdrawal({ id: r.id })
         else await rejectWithdrawal({ id: r.id, remarks })
         done++
       } catch (error) {
@@ -203,16 +204,16 @@ export function AdminWithdrawalsPage() {
       cell: (r) =>
         r.status === "PENDING" ? (
           <>
-            <ConfirmDialog
+            <ApproveWithdrawalDialog
               trigger={
                 <Button size="sm" disabled={approve.isPending || bulkBusy}>
                   Approve
                 </Button>
               }
-              title={`Approve ${wdNo(r.id)}?`}
-              description={`${formatINR(paiseToRupees(r.amount))} to ${r.user.name} (${maskedBank(r.bank)}).`}
-              confirmLabel="Approve"
-              onConfirm={() => approve.mutate(r.id)}
+              what={wdNo(r.id)}
+              summary={`${formatINR(paiseToRupees(r.amount))} to ${r.user.name} (${maskedBank(r.bank)}).`}
+              busy={approve.isPending}
+              onApprove={(utr) => approve.mutate({ id: r.id, utr: utr || undefined })}
             />
             <RejectWithdrawalDialog
               trigger={
@@ -355,9 +356,9 @@ export function AdminWithdrawalsPage() {
                           Approve selected
                         </Button>
                       }
-                      title={`Approve ${selectedRows.length} requests?`}
-                      description={`${formatINR(sum(selectedRows))} in total.`}
-                      confirmLabel="Approve all"
+                      title={`Mark ${selectedRows.length} requests as paid?`}
+                      description={`${formatINR(sum(selectedRows))} in total. This does not send money — approve only after you have made the transfers. To record a UTR, approve requests one by one.`}
+                      confirmLabel="Mark all as paid"
                       onConfirm={() => void bulk("approve")}
                     />
                     <RejectWithdrawalDialog

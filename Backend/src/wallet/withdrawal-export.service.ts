@@ -351,6 +351,8 @@ export class WithdrawalExportService implements OnModuleInit {
         { header: 'Bank Name', key: 'bankName', width: 24 },
         { header: 'Account Number', key: 'accountNumber', width: 22, style: { numFmt: '@' } },
         { header: 'IFSC Code', key: 'ifscCode', width: 15 },
+        { header: 'Branch', key: 'branch', width: 24 },
+        { header: 'Bank Mobile', key: 'bankMobile', width: 16, style: { numFmt: '@' } },
         { header: 'Bank Verification', key: 'verificationStatus', width: 18 },
         { header: 'Status', key: 'status', width: 14 },
       ];
@@ -381,6 +383,8 @@ export class WithdrawalExportService implements OnModuleInit {
             'b.bank_name AS "bankName"',
             'b.account_number AS "accountNumber"',
             'b.ifsc_code AS "ifscCode"',
+            'b.branch AS "branch"',
+            'b.mobile AS "bankMobile"',
             'b.verification_status AS "verificationStatus"',
           ])
           .where('w.status = :status', { status: job.filterStatus })
@@ -406,6 +410,8 @@ export class WithdrawalExportService implements OnModuleInit {
             bankName: r.bankName ?? '',
             accountNumber: r.accountNumber ? String(r.accountNumber) : '',
             ifscCode: r.ifscCode ?? '',
+            branch: r.branch ?? '',
+            bankMobile: r.bankMobile ? String(r.bankMobile) : '',
             verificationStatus: r.verificationStatus ?? '',
             status: r.status ?? '',
           });

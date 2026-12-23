@@ -24,6 +24,13 @@ export class UserBank {
   @Column({ name: 'ifsc_code', type: 'varchar', length: 20 })
   ifscCode: string;
 
+  @Column({ name: 'branch', type: 'varchar', length: 150, nullable: true })
+  branch?: string | null;
+
+  /** Mobile number registered with this bank account */
+  @Column({ name: 'mobile', type: 'varchar', length: 15, nullable: true })
+  mobile?: string | null;
+
   @Column({ name: 'verification_status', type: 'varchar', length: 20, default: BankVerificationStatus.PENDING })
   verificationStatus: BankVerificationStatus;
 

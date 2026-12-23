@@ -29,7 +29,7 @@ const ADMIN_COMMISSION_PER_UNIT = 200
 
 /**
  * [Admin] The Admin's own wallet: balance, the ₹200-per-product commission, full history and
- * withdrawals to the Admin's verified bank (approved like any other request under Withdrawals).
+ * withdrawals to the Admin's saved bank (approved like any other request under Withdrawals).
  */
 export function AdminWalletPage() {
   const [tab, setTab] = useState<"all" | TransactionType>("all")

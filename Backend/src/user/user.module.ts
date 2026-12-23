@@ -5,6 +5,7 @@ import { UserBank } from './entity/user-bank.entity';
 import { UserProfile } from './entity/user-profile.entity';
 import { UserService } from './user.service';
 import { UserController } from './user.controller';
+import { UserActivityService } from './user-activity.service';
 import { BankVerificationModule } from '../bank-verification/bank-verification.module';
 import { NotificationModule } from '../notification/notification.module';
 import { WalletModule } from '../wallet/wallet.module';
@@ -17,7 +18,7 @@ import { WalletModule } from '../wallet/wallet.module';
     WalletModule,
   ],
   controllers: [UserController],
-  providers: [UserService],
+  providers: [UserService, UserActivityService],
   exports: [UserService],
 })
 export class UserModule {}
